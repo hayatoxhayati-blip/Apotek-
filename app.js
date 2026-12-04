@@ -466,13 +466,33 @@ function pagePembelian(){
 }
 
 /* ---------------- PEMASOK ---------------- */
+function supplierDrugs(sid){
+  const map=new Map();
+  state.purchases.filter(p=>p.supplierId===sid).slice().sort((a,b)=>b.date.localeCompare(a.date)).forEach(p=>{
+    p.items.forEach(i=>{if(!map.has(i.drugId))map.set(i.drugId,{drug:drugById(i.drugId),price:i.price,qty:i.qty,no:p.no,date:p.date,status:p.status});});
+  });
+  return [...map.values()].filter(x=>x.drug);
+}
 function pagePemasok(){
-  return head('Pemasok','Data pemasok obat, kontak, dan informasi pesanan.',
+  const semuaObat=new Set(state.purchases.flatMap(p=>p.items.map(i=>i.drugId))).size;
+  return head('Pemasok','Data pemasok, kontak, dan daftar obat yang mereka suplai.',
     `<button class="btn btn-primary" data-act="new-sup">${I('plus')} Tambah Pemasok</button>`)+
-  `<div class="grid g-2">${state.suppliers.map(s=>`<div class="card"><div class="card-body">
-    <div class="row-flex" style="margin-bottom:14px"><span class="stat-icon">${I('building')}</span><div><strong style="font-size:14px">${esc(s.name)}</strong><div class="tiny muted">${esc(s.id)} · ${state.purchases.filter(p=>p.supplierId===s.id).length} pesanan</div></div><div style="margin-left:auto"><button class="icon-action" data-act="edit-sup" data-id="${s.id}">${I('edit')}</button></div></div>
-    <div class="kv"><span>Kontak</span><strong>${esc(s.contact)}</strong></div><div class="kv"><span>Telepon</span><strong>${esc(s.phone)}</strong></div><div class="kv"><span>Email</span><strong>${esc(s.email)}</strong></div><div class="kv"><span>Alamat</span><strong style="text-align:right;max-width:60%">${esc(s.address)}</strong></div>
-  </div></div>`).join('')}</div>`;
+  `<div class="card mb-16"><div class="card-body" style="display:flex;gap:26px;align-items:center;flex-wrap:wrap">
+    <div class="row-flex"><span class="stat-icon">${I('building')}</span><div><div class="stat-label">Total Pemasok</div><strong style="font-size:18px">${state.suppliers.length}</strong></div></div>
+    <div class="row-flex"><span class="stat-icon blue">${I('pill')}</span><div><div class="stat-label">Jenis Obat Tersuplai</div><strong style="font-size:18px">${semuaObat}</strong></div></div>
+    <div class="row-flex"><span class="stat-icon amber">${I('truck')}</span><div><div class="stat-label">Pesanan Pembelian</div><strong style="font-size:18px">${state.purchases.length}</strong></div></div>
+    <span class="tiny muted" style="margin-left:auto">Daftar obat diambil dari riwayat pesanan pembelian tiap pemasok.</span>
+  </div></div>
+  <div class="grid g-2">${state.suppliers.map(s=>{
+    const obat=supplierDrugs(s.id);
+    return `<div class="card"><div class="card-body">
+      <div class="row-flex" style="margin-bottom:14px"><span class="stat-icon">${I('building')}</span><div><strong style="font-size:14px">${esc(s.name)}</strong><div class="tiny muted">${esc(s.id)} · ${state.purchases.filter(p=>p.supplierId===s.id).length} pesanan</div></div><div style="margin-left:auto"><button class="icon-action" data-act="edit-sup" data-id="${s.id}" title="Ubah pemasok">${I('edit')}</button></div></div>
+      <div class="kv"><span>Kontak</span><strong>${esc(s.contact)}</strong></div><div class="kv"><span>Telepon</span><strong>${esc(s.phone)}</strong></div><div class="kv"><span>Email</span><strong>${esc(s.email)}</strong></div><div class="kv"><span>Alamat</span><strong style="text-align:right;max-width:60%">${esc(s.address)}</strong></div>
+      <div class="divider"></div>
+      <div class="section-title" style="justify-content:space-between"><span class="row-flex" style="gap:8px"><span class="mini-dot"></span> Daftar Obat dari Pemasok Ini</span>${badge(obat.length+' obat',obat.length?'green':'gray')}</div>
+      ${obat.length?`<div class="table-wrap"><table><thead><tr><th>Nama Obat</th><th>SKU</th><th class="right">Harga Beli</th><th class="right">Qty</th></tr></thead><tbody>${obat.map(o=>`<tr><td><span class="main-cell small">${esc(o.drug.name)}</span><div class="sub-cell">${esc(o.drug.category)} · ${esc(o.drug.form)}</div></td><td class="small">${esc(o.drug.sku)}</td><td class="right small">${rup(o.price)}</td><td class="right small">${o.qty} ${esc(o.drug.unit)}<div class="sub-cell">${esc(o.no)}</div></td></tr>`).join('')}</tbody></table></div>`:`<div class="callout">${I('info')}<div>Belum ada obat tercatat. Buat pesanan pembelian untuk pemasok ini agar daftar obat tampil di sini.</div></div>`}
+    </div></div>`;
+  }).join('')}</div>`;
 }
 
 /* ---------------- PASIEN ---------------- */
