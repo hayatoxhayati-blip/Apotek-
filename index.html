@@ -1,0 +1,121 @@
+﻿<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f5132" />
+  <title>ApotekHijau — Aplikasi Manajemen Apotek</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ============ LOGIN ============ -->
+  <div id="loginScreen" class="login-screen">
+    <div class="login-art" aria-hidden="true">
+      <div class="login-art-inner">
+        <div class="brand brand-light">
+          <span class="brand-mark" id="loginBrandMark"></span>
+          <span class="brand-text">Apotek<span>Hijau</span></span>
+        </div>
+        <div class="login-art-copy">
+          <div class="eyebrow eyebrow-light">SISTEM MANAJEMEN FARMASI</div>
+          <h1>Satu ruang kerja<br />untuk seluruh<br />operasional apotek.</h1>
+          <p>Kelola obat, stok, resep, penjualan, pembelian, dan laporan dalam satu aplikasi yang tenang, rapi, dan mudah dipakai.</p>
+        </div>
+        <div class="login-features">
+          <div><span class="lf-icon" data-icon="package"></span><span>Stok &amp; batch terkontrol</span></div>
+          <div><span class="lf-icon" data-icon="clipboard"></span><span>Resep tertata rapi</span></div>
+          <div><span class="lf-icon" data-icon="shield"></span><span>Akses sesuai peran</span></div>
+        </div>
+        <div class="login-blob b1"></div><div class="login-blob b2"></div>
+        <div class="login-cross c1"></div><div class="login-cross c2"></div>
+      </div>
+    </div>
+
+    <div class="login-panel">
+      <div class="login-form-wrap">
+        <div class="mobile-brand">
+          <span class="brand-mark" data-icon-small="leaf"></span>
+          <span class="brand-text">Apotek<span>Hijau</span></span>
+        </div>
+        <div class="login-head">
+          <div class="eyebrow">SELAMAT DATANG KEMBALI</div>
+          <h2>Masuk ke akun Anda</h2>
+          <p>Silakan pilih peran untuk mencoba aplikasi.</p>
+        </div>
+
+        <div class="role-picker" id="rolePicker"></div>
+
+        <form id="loginForm" class="login-form">
+          <label class="field-label" for="loginEmail">Email / Username</label>
+          <div class="input-icon-wrap"><span data-icon-small="user"></span><input id="loginEmail" type="text" autocomplete="username" value="admin@apotekhijau.id" required /></div>
+          <label class="field-label" for="loginPass">Kata sandi</label>
+          <div class="input-icon-wrap"><span data-icon-small="lock"></span><input id="loginPass" type="password" autocomplete="current-password" value="apotek123" required /></div>
+          <div class="login-row">
+            <label class="check"><input type="checkbox" checked /> <span>Ingat saya</span></label>
+            <button type="button" class="link-btn" data-act="forgot">Lupa kata sandi?</button>
+          </div>
+          <button class="btn btn-primary btn-lg btn-full" type="submit">Masuk Sekarang <span data-icon-small="arrowRight"></span></button>
+        </form>
+        <p class="login-foot">© 2026 ApotekHijau · Versi 1.0 · Demo rancangan sistem</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ APP ============ -->
+  <div id="app" class="app hidden">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand" id="appBrand"></div>
+        <button class="icon-btn sidebar-close" data-act="close-sidebar" aria-label="Tutup menu" data-icon="x"></button>
+      </div>
+      <div class="sidebar-scroll">
+        <nav class="nav" id="mainNav"></nav>
+      </div>
+      <div class="sidebar-bottom">
+        <div class="mode-card">
+          <div class="mode-head"><span class="mode-dot"></span><span>Mode Operasional</span></div>
+          <strong id="modeLabel">Standalone</strong>
+          <p id="modeDesc">Apotek beroperasi mandiri tanpa sistem klinik.</p>
+          <button class="text-action" data-act="nav" data-page="integrasi">Kelola integrasi <span data-icon-small="arrowRight"></span></button>
+        </div>
+        <div class="sidebar-user">
+          <span class="avatar" id="sideAvatar">AD</span>
+          <div class="side-user-info"><strong id="sideName">Admin Apotek</strong><small id="sideRole">Administrator</small></div>
+          <button class="icon-btn" data-act="logout" title="Keluar" data-icon="logout"></button>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-overlay" data-act="close-sidebar"></div>
+
+    <div class="app-main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" data-act="open-sidebar" aria-label="Buka menu" data-icon="menu"></button>
+        <div class="topbar-search">
+          <span data-icon="search" data-act="global-search" style="cursor:pointer" title="Cari global"></span>
+          <input id="globalSearch" type="search" placeholder="Cari obat, resep, pasien, transaksi..." />
+          <kbd>Ctrl K</kbd>
+        </div>
+        <div class="topbar-right">
+          <div class="today-chip" id="todayChip"></div>
+          <button class="icon-btn notify-btn" data-act="notifications" title="Notifikasi" data-icon="bell"><span class="notify-dot"></span></button>
+          <div class="topbar-divider"></div>
+          <button class="user-chip" data-act="account">
+            <span class="avatar" id="topAvatar">AD</span>
+            <span class="user-chip-text"><strong id="topName">Admin Apotek</strong><small id="topRole">Administrator</small></span>
+            <span data-icon="chevronDown"></span>
+          </button>
+        </div>
+      </header>
+      <main class="content" id="view"></main>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root"></div>
+  <script src="app.js" defer></script>
+</body>
+</html>
+
