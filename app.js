@@ -173,7 +173,7 @@ function load(){
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 state.cart=state.cart||[];
 state.selectedDrug=state.selectedDrug||state.drugs[0].id;
-state.ui={page:'dashboard',role:'Admin',drugSearch:'',drugCat:'Semua',drugStatus:'Semua',cat:'Semua',kasirSearch:'',resepTab:'Semua',laporanTab:'Penjualan',laporanFrom:daysAgo(30),laporanTo:iso(today),patientSearch:''};
+state.ui={page:'dashboard',role:'Admin',drugSearch:'',drugCat:'Semua',drugStatus:'Semua',cat:'Semua',kasirSearch:'',payment:'Tunai',resepTab:'Semua',laporanTab:'Penjualan',laporanFrom:daysAgo(30),laporanTo:iso(today),patientSearch:''};
 
 /* ---------------- UTILS ---------------- */
 const $=s=>document.querySelector(s);
@@ -222,7 +222,7 @@ function printHTML(title,html){
   document.body.appendChild(f);
   f.contentWindow.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:0 0 18px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:7px;border-bottom:1px solid #ccc}th{background:#f2f7f4}.r{text-align:right}.b{font-weight:bold}.c{text-align:center;margin:18px 0;color:#555}</style></head><body>${html}</body></html>`);
   f.contentWindow.document.close();
-  f.contentWindow.focus();setTimeout(()=>{f.contentWindow.print();setTimeout(()=>f.remove(),1000);},350);
+  setTimeout(()=>{f.contentWindow.print();setTimeout(()=>f.remove(),1000);},350);
 }
 
 /* ---------------- NAV ---------------- */
@@ -364,7 +364,7 @@ function pageKasir(){
       <div class="cart-summary">
         <div class="sum-row"><span>Subtotal</span><strong>${rup(sub)}</strong></div>
         <div class="sum-row"><span>Diskon</span><input class="discount-input" type="number" min="0" data-live="discount" value="${disc}" placeholder="0"/></div>
-        <div class="sum-row"><span>Metode bayar</span><select class="select" style="height:30px;width:110px" data-change="payment"><option>Tunai</option><option>QRIS</option><option>Transfer</option><option>Kartu</option></select></div>
+        <div class="sum-row"><span>Metode bayar</span><select class="select" style="height:30px;width:110px" data-change="payment">${['Tunai','QRIS','Transfer','Kartu'].map(m=>`<option ${state.ui.payment===m?'selected':''}>${m}</option>`).join('')}</select></div>
         <div class="sum-row total"><span>Total</span><span>${rup(total)}</span></div>
         <button class="btn btn-primary btn-lg btn-full" style="margin-top:14px" data-act="pay" ${items.length?'':'disabled'}>${I('checkCircle')} Proses Pembayaran</button>
         <div class="tiny muted center" style="margin-top:8px">Stok akan berkurang otomatis setelah pembayaran</div>
@@ -601,7 +601,7 @@ function pagePengguna(){
 function pagePengaturan(){
   const s=state.settings;
   return head('Pengaturan','Profil apotek, format struk, pajak, satuan, dan konfigurasi operasional.',
-    `<button class="btn btn-primary" data-form="settings">${I('save')} Simpan Perubahan</button>`)+
+    `<button class="btn btn-primary" data-act="submit-settings">${I('save')} Simpan Perubahan</button>`)+
   `<div class="grid g-2">
    <div class="card"><div class="card-head"><div><h3>Profil Apotek</h3><p>Informasi yang tampil pada struk &amp; laporan</p></div>${I('building')}</div><div class="card-body">
     <form data-form="settings" class="form-grid">
@@ -691,10 +691,11 @@ document.addEventListener('click',e=>{
     case 'toggle-user':{const u=state.users.find(x=>x.id===d.id);u.status=u.status==='Aktif'?'Nonaktif':'Aktif';save();render();toast('Status pengguna diperbarui.');break;}
     case 'del-user':confirmBox('Hapus pengguna','Akses pengguna akan dicabut permanen.',()=>{state.users=state.users.filter(u=>u.id!==d.id);save();render();toast('Pengguna dihapus.','warn');});break;
     case 'toggle-setting':state.settings[d.key]=!state.settings[d.key];save();render();break;
+    case 'submit-settings':$('form[data-form="settings"]')?.requestSubmit();break;
     case 'satuan':toast('Satuan bawaan: Tablet, Kapsul, Botol, Tube, Sachet.');break;
     case 'format-struk':previewStruk();break;
     case 'backup':downloadCSV('cadangan-apotekhijau.csv',[['Kunci','Nilai'],...Object.entries(state).filter(([k])=>!['ui','cart','selectedDrug'].includes(k)).map(([k,v])=>[k,JSON.stringify(v)])]);toast('Cadangan data diunduh.');break;
-    case 'reset-data':confirmBox('Reset data demo','Seluruh perubahan akan dikembalikan ke data contoh awal.',()=>{localStorage.removeItem(KEY);state=load();state.cart=[];state.selectedDrug=state.drugs[0].id;render();toast('Data demo dikembalikan ke awal.');});break;
+    case 'reset-data':confirmBox('Reset data demo','Seluruh perubahan akan dikembalikan ke data contoh awal.',()=>{const ui=state.ui;localStorage.removeItem(KEY);state=load();state.ui=ui;state.cart=[];state.selectedDrug=state.drugs[0].id;save();render();toast('Data demo dikembalikan ke awal.');});break;
     default:break;
   }
 });
@@ -721,7 +722,8 @@ document.addEventListener('input',e=>{
   const el=e.target,k=el.dataset.live;if(!k)return;
   state.ui[k]=el.value;
   if(k==='kasirSearch'||k==='drugSearch'||k==='discount'||k==='patientSearch'){
-    const pos=el.selectionStart;render();const again=document.querySelector(`[data-live="${k}"]`);if(again){again.focus();again.setSelectionRange(pos,pos);}
+    const pos=el.selectionStart??el.value.length;render();const again=document.querySelector(`[data-live="${k}"]`);
+    if(again){again.focus();try{again.setSelectionRange(pos,pos);}catch(err){}}
   }
 });
 document.addEventListener('change',e=>{
@@ -814,7 +816,7 @@ function changeQty(id,step){
 function pay(){
   const {items,sub,disc,total}=cartTotals();if(!items.length)return;
   for(const c of items){if(c.qty>c.d.stock){toast('Stok '+c.d.name+' tidak mencukupi.','error');return;}}
-  const method=document.querySelector('[data-change="payment"]')?.value||'Tunai';
+  const method=document.querySelector('[data-change="payment"]')?.value||state.ui.payment||'Tunai';
   const no='TRX-2026-'+String(891+state.transactions.length).padStart(4,'0');
   const t={id:uid('TR'),no,date:iso(today),time:nowTime(),type:'OTC',patient:'—',method,subtotal:sub,discount:disc,total,items:items.map(c=>({name:c.d.name,qty:c.qty,price:c.d.sell}))};
   state.transactions.unshift(t);
