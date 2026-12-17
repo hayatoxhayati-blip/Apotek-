@@ -80,7 +80,9 @@ const seed={
     name:'Apotek Hijau Sehat', address:'Jl. Melati No. 28, RT 05/RW 12, Bandung, Jawa Barat 40234',
     phone:'(022) 7234-8899', email:'halo@apotekhijau.id', license:'SIA 0321/B/2024/KS',
     tax:10, receiptFooter:'Terima kasih telah berbelanja. konsultasikan penggunaan obat dengan apoteker kami.',
-    lowStockAlert:true, expiryDays:30, mode:'standalone', apiToken:'ah_live_8f3c91d7e24b6a05', sso:false
+    lowStockAlert:true, expiryDays:30, poReminderDays:3,
+    maxDisc:{Kasir:5,Apoteker:10,Admin:20,Pemilik:100,Teknisi:0},
+    mode:'standalone', apiToken:'ah_live_8f3c91d7e24b6a05', sso:false
   },
   drugs:[
     {id:'OB-001',sku:'SKU-AMX-500',name:'Amoxicillin 500 mg',category:'Antibiotik',form:'Kapsul',strength:'500 mg',unit:'Kapsul',buy:3200,sell:5500,stock:42,min:40,barcode:'8991234500012',active:true,batches:[{no:'AMX-2401',exp:addDays(170),qty:30},{no:'AMX-2405',exp:addDays(18),qty:12}]},
@@ -184,7 +186,7 @@ state.cart=state.cart||[];
 state.retur=state.retur||[];
 state.audit=state.audit||[];
 state.selectedDrug=state.selectedDrug||state.drugs[0].id;
-state.ui={page:'dashboard',role:'Admin',drugSearch:'',drugCat:'Semua',drugStatus:'Semua',cat:'Semua',kasirSearch:'',payment:'Tunai',resepTab:'Semua',returTab:'Penjualan',laporanTab:'Penjualan',laporanFrom:daysAgo(30),laporanTo:iso(today),patientSearch:'',auditSearch:'',auditCat:'Semua',auditActor:'Semua',auditFrom:daysAgo(30),auditTo:iso(today)};
+state.ui={page:'dashboard',role:'Admin',drugSearch:'',drugCat:'Semua',drugStatus:'Semua',cat:'Semua',kasirSearch:'',payment:'Tunai',trxType:'OTC',trxPatient:'',trxResep:'',resepTab:'Semua',returTab:'Penjualan',laporanTab:'Penjualan',laporanFrom:daysAgo(30),laporanTo:iso(today),patientSearch:'',auditSearch:'',auditCat:'Semua',auditActor:'Semua',auditFrom:daysAgo(30),auditTo:iso(today)};
 
 /* ---------------- UTILS ---------------- */
 const $=s=>document.querySelector(s);
@@ -211,6 +213,40 @@ function supplierForDrug(id){
 function audit(category,action,detail,reason='',actor){
   state.audit.unshift({id:uid('AU'),iso:new Date().toISOString(),time:new Date().toLocaleString('id-ID'),category,actor:actor||state.ui.role,action,detail,reason:reason||'—'});
   state.audit=state.audit.slice(0,300);
+}
+function discLimit(){const m=state.settings.maxDisc||{};const def={Kasir:5,Apoteker:10,Admin:20,Pemilik:100,Teknisi:0};return m[state.ui.role]??def[state.ui.role]??100;}
+function maxDiscAmount(){return Math.floor(cartTotals().sub*discLimit()/100);}
+function pendingPO(){
+  const hari=state.settings.poReminderDays||3;
+  return state.purchases.filter(p=>p.status!=='Diterima'&&-daysUntil(p.date)>=hari);
+}
+function pdfText(s){return String(s==null?'':s).replace(/[^\x20-\x7E]/g,'?').replace(/([\\()])/g,'\\$1');}
+function pdfLines(text,max=88){
+  const out=[];String(text).replace(/\t/g,'   ').split('\n').forEach(line=>{
+    while(line.length>max){let cut=line.lastIndexOf(' ',max);if(cut<1)cut=max;out.push(line.slice(0,cut));line='   '+line.slice(cut).trim();}
+    out.push(line);
+  });
+  return out;
+}
+function downloadPDF(filename,lines){
+  const rows=lines.flatMap(l=>pdfLines(l));
+  let content='BT\n/F1 9 Tf\n11 TL\n48 795 Td\n';
+  rows.forEach((line,i)=>{if(i)content+='T*\n';content+='('+pdfText(line)+') Tj\n';});
+  content+='ET\n';
+  const objs=[
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>',
+    '<< /Length '+content.length+' >>\nstream\n'+content+'endstream'
+  ];
+  let pdf='%PDF-1.4\n';const off=[0];
+  objs.forEach((o,i)=>{off.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+o+'\nendobj\n';});
+  const xref=pdf.length;pdf+='xref\n0 '+(objs.length+1)+'\n0000000000 65535 f \n';
+  for(let i=1;i<=objs.length;i++)pdf+=String(off[i]).padStart(10,'0')+' 00000 n \n';
+  pdf+='trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));a.download=filename;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 const badge=(text,tone)=>`<span class="badge b-${tone}">${esc(text)}</span>`;
 function toast(msg,type='ok'){
@@ -261,7 +297,7 @@ const NAV=[
   ]},
   {group:'Operasional',items:[
     {id:'persediaan',label:'Persediaan & Kartu Stok',icon:'package',roles:['Admin','Apoteker','Teknisi'],badge:()=>lowStock().length},
-    {id:'pembelian',label:'Pembelian',icon:'truck',roles:['Admin','Apoteker','Teknisi','Pemilik']},
+    {id:'pembelian',label:'Pembelian',icon:'truck',roles:['Admin','Apoteker','Teknisi','Pemilik'],badge:()=>pendingPO().length},
     {id:'retur',label:'Retur',icon:'refresh',roles:['Admin','Apoteker','Kasir','Teknisi']}
   ]},
   {group:'Sistem',items:[
@@ -386,12 +422,15 @@ function pageKasir(){
       <div class="card-head"><div><h3>${I('cart')} Keranjang</h3><p>${items.length} item dalam transaksi</p></div><button class="icon-btn" data-act="clear-cart" title="Kosongkan">${I('trash')}</button></div>
       <div class="cart-body">${items.map(c=>`<div class="cart-item"><div class="cart-info"><strong>${esc(c.d.name)}</strong><small>${rup(c.d.sell)} / ${esc(c.d.unit)}</small><div class="qty-ctrl"><button class="qty-btn" data-act="cart-qty" data-id="${c.id}" data-step="-1">−</button><span class="qty-val">${c.qty}</span><button class="qty-btn" data-act="cart-qty" data-id="${c.id}" data-step="1">+</button><button class="icon-action danger" style="margin-left:6px" data-act="cart-remove" data-id="${c.id}">${I('trash')}</button></div></div><div class="cart-price">${rup(c.qty*c.d.sell)}</div></div>`).join('')||`<div class="empty">${I('cart')}<p>Belum ada item.<br/>Klik produk di katalog.</p></div>`}</div>
       <div class="cart-summary">
+        <div class="sum-row"><span>Jenis transaksi</span><select class="select" style="height:30px;width:110px" data-change="trxType"><option ${state.ui.trxType==='OTC'?'selected':''}>OTC</option><option ${state.ui.trxType==='Resep'?'selected':''}>Resep</option></select></div>
+        ${state.ui.trxType==='Resep'?`<div class="sum-row"><span>Pasien</span><select class="select" style="height:30px;width:132px" data-change="trxPatient"><option value="">Pilih pasien</option>${state.patients.map(p=>`<option value="${p.id}" ${state.ui.trxPatient===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div><div class="sum-row"><span>No. Resep</span><select class="select" style="height:30px;width:132px" data-change="trxResep"><option value="">Pilih resep</option>${state.prescriptions.filter(r=>r.status!=='Selesai').map(r=>`<option value="${r.id}" ${state.ui.trxResep===r.id?'selected':''}>${esc(r.no)}</option>`).join('')}</select></div>`:''}
         <div class="sum-row"><span>Subtotal</span><strong>${rup(sub)}</strong></div>
-        <div class="sum-row"><span>Diskon</span><input class="discount-input" type="number" min="0" data-live="discount" value="${disc}" placeholder="0"/></div>
+        <div class="sum-row"><span>Diskon <span class="muted">maks ${discLimit()}%</span></span><input class="discount-input" type="number" min="0" max="${maxDiscAmount()}" data-live="discount" value="${disc}" placeholder="0"/></div>
+        <div class="tiny muted right" style="margin:-2px 0 4px">Batas peran ${esc(state.ui.role)}: ${rup(maxDiscAmount())}</div>
         <div class="sum-row"><span>Metode bayar</span><select class="select" style="height:30px;width:110px" data-change="payment">${['Tunai','QRIS','Transfer','Kartu'].map(m=>`<option ${state.ui.payment===m?'selected':''}>${m}</option>`).join('')}</select></div>
         <div class="sum-row total"><span>Total</span><span>${rup(total)}</span></div>
         <button class="btn btn-primary btn-lg btn-full" style="margin-top:14px" data-act="pay" ${items.length?'':'disabled'}>${I('checkCircle')} Proses Pembayaran</button>
-        <div class="tiny muted center" style="margin-top:8px">Stok akan berkurang otomatis setelah pembayaran</div>
+        <div class="tiny muted center" style="margin-top:8px">${state.ui.trxType==='Resep'?'Resep akan ditutup otomatis setelah dibayar.':'Stok akan berkurang otomatis setelah pembayaran.'}</div>
       </div>
     </div>
   </div>`;
@@ -607,7 +646,7 @@ function pagePasien(){
 
 /* ---------------- LAPORAN ---------------- */
 function pageLaporan(){
-  const tabs=['Penjualan','Pembelian','Stok','Kedaluwarsa'];
+  const tabs=['Penjualan','Pembelian','Stok','Kedaluwarsa','Stok Menipis','Riwayat Transaksi'];
   const from=state.ui.laporanFrom,to=state.ui.laporanTo;
   const inRange=d=>d>=from&&d<=to;
   const trx=activeTransactions().filter(t=>inRange(t.date));
@@ -624,17 +663,33 @@ function pageLaporan(){
   }else if(state.ui.laporanTab==='Stok'){
     headCells=['Kode','Nama Obat','Kategori','Stok','Minimum','Nilai Stok'];
     rows=state.drugs.map(d=>[d.sku,d.name,d.category,d.stock+' '+d.unit,d.min,rup(d.stock*d.buy)]);
-  }else{
+  }else if(state.ui.laporanTab==='Kedaluwarsa'){
     headCells=['Nama Obat','Batch','Kedaluwarsa','Sisa Hari','Qty','Status'];
     rows=state.drugs.flatMap(d=>d.batches.map(b=>[d.name,b.no,tgl(b.exp),daysUntil(b.exp)+' hari',b.qty,daysUntil(b.exp)<=state.settings.expiryDays?'Perlu perhatian':'Aman']));
+  }else if(state.ui.laporanTab==='Stok Menipis'){
+    headCells=['Kode','Nama Obat','Kategori','Stok','Minimum','Selisih','Pemasok'];
+    rows=lowStock().map(d=>[d.sku,d.name,d.category,d.stock+' '+d.unit,d.min,Math.max(0,d.min-d.stock)+' '+d.unit,supplierForDrug(d.id)?.supplier?.name||'—']);
+  }else{
+    headCells=['No. Transaksi','Tanggal','Jenis','Pasien','Metode','Total','Status','Alasan Pembatalan'];
+    rows=state.transactions.filter(t=>inRange(t.date)).map(t=>[t.no,tgl(t.date)+' '+t.time,t.type,t.patient,t.method,rup(t.total),t.cancelled?'Dibatalkan':'Berhasil',t.cancelReason||'—']);
   }
-  const summary=state.ui.laporanTab==='Penjualan'?[
+  let summary;
+  if(state.ui.laporanTab==='Penjualan')summary=[
     {l:'Total Transaksi',v:trx.length,i:'receipt'},{l:'Omzet',v:rup(omzet),i:'wallet'},{l:'Rata-rata',v:rup(trx.length?omzet/trx.length:0),i:'chart'},{l:'Transaksi Resep',v:trx.filter(t=>t.type==='Resep').length,i:'clipboard'}
-  ]:state.ui.laporanTab==='Pembelian'?[
+  ];
+  else if(state.ui.laporanTab==='Pembelian')summary=[
     {l:'Total PO',v:po.length,i:'truck'},{l:'Total Pembelian',v:rup(belanja),i:'wallet'},{l:'Sudah Diterima',v:po.filter(p=>p.status==='Diterima').length,i:'checkCircle'},{l:'Menunggu',v:po.filter(p=>p.status!=='Diterima').length,i:'clock'}
-  ]:[{l:'Jenis Obat',v:state.drugs.length,i:'pill'},{l:'Total Unit',v:num(state.drugs.reduce((a,d)=>a+d.stock,0)),i:'package'},{l:'Stok Menipis',v:lowStock().length,i:'alert'},{l:'Batch Dekat ED',v:expiring().length,i:'clock'}];
+  ];
+  else if(state.ui.laporanTab==='Stok Menipis')summary=[
+    {l:'Obat Menipis',v:lowStock().length,i:'alert'},{l:'Stok Habis',v:state.drugs.filter(d=>d.active&&d.stock===0).length,i:'x'},{l:'Total Selisih',v:num(lowStock().reduce((a,d)=>a+Math.max(0,d.min-d.stock),0))+' unit',i:'package'},{l:'Sudah Dipesan',v:pendingPO().length+' PO',i:'truck'}
+  ];
+  else if(state.ui.laporanTab==='Riwayat Transaksi'){
+    const semua=state.transactions.filter(t=>inRange(t.date)),batal=semua.filter(t=>t.cancelled);
+    summary=[{l:'Total Transaksi',v:semua.length,i:'receipt'},{l:'Dibatalkan',v:batal.length,i:'x'},{l:'Omzet Bersih',v:rup(semua.filter(t=>!t.cancelled).reduce((a,t)=>a+t.total,0)),i:'wallet'},{l:'Transaksi Resep',v:semua.filter(t=>t.type==='Resep').length,i:'clipboard'}];
+  }
+  else summary=[{l:'Jenis Obat',v:state.drugs.length,i:'pill'},{l:'Total Unit',v:num(state.drugs.reduce((a,d)=>a+d.stock,0)),i:'package'},{l:'Stok Menipis',v:lowStock().length,i:'alert'},{l:'Batch Dekat ED',v:expiring().length,i:'clock'}];
   return head('Laporan','Lihat dan ekspor laporan penjualan, pembelian, stok, serta obat kedaluwarsa.',
-    `<button class="btn btn-outline" data-act="print-laporan">${I('printer')} Cetak PDF</button><button class="btn btn-primary" data-act="export-laporan">${I('download')} Ekspor Excel</button>`)+
+    `<button class="btn btn-outline" data-act="download-laporan-pdf">${I('download')} Unduh PDF</button><button class="btn btn-outline" data-act="print-laporan">${I('printer')} Cetak</button><button class="btn btn-primary" data-act="export-laporan">${I('download')} Ekspor Excel</button>`)+
   `<div class="grid g-4 mb-16">${summary.map(s=>`<div class="card stat-card"><div class="stat-top"><span class="stat-icon">${I(s.i)}</span></div><div class="stat-label">${s.l}</div><div class="stat-value" style="font-size:21px">${s.v}</div></div>`).join('')}</div>
   <div class="card"><div class="toolbar"><div class="tabs">${tabs.map(t=>`<button class="tab ${state.ui.laporanTab===t?'active':''}" data-act="laporan-tab" data-tab="${t}">${t}</button>`).join('')}</div>
     <div style="margin-left:auto;display:flex;gap:8px;align-items:center"><span class="tiny muted">Dari</span><input type="date" class="input" style="width:140px" value="${from}" data-change="laporanFrom"/><span class="tiny muted">Sampai</span><input type="date" class="input" style="width:140px" value="${to}" data-change="laporanTo"/></div></div>
@@ -742,12 +797,15 @@ function pagePengaturan(){
     <div class="field"><label>Email</label><input class="input" name="email" value="${esc(s.email)}"/></div>
     <div class="field"><label>No. Izin (SIA)</label><input class="input" name="license" value="${esc(s.license)}"/></div>
     <div class="field"><label>Pajak / Biaya (%)</label><input class="input" type="number" min="0" max="100" name="tax" value="${s.tax}"/></div>
+    <div class="field field-full"><div class="section-title"><span class="mini-dot"></span> Batas Diskon per Peran (%)</div></div>
+    ${['Kasir','Apoteker','Admin','Pemilik','Teknisi'].map(r=>`<div class="field"><label>${r}</label><input class="input" type="number" min="0" max="100" name="disc${r}" value="${(s.maxDisc||{})[r]??0}"/></div>`).join('')}
     <div class="field field-full"><label>Catatan Kaki Struk</label><textarea class="textarea" name="receiptFooter">${esc(s.receiptFooter)}</textarea></div>
     <div class="field-full"><button class="btn btn-primary" type="submit">${I('save')} Simpan Pengaturan</button></div></form>
    </div></div>
    <div class="card"><div class="card-head"><div><h3>Konfigurasi Operasional</h3><p>Peringatan &amp; preferensi sistem</p></div>${I('sliders')}</div><div class="card-body">
     <div class="setting-row"><div><strong>Peringatan stok minimum</strong><p>Tampilkan notifikasi saat stok di bawah minimum</p></div><button class="switch ${s.lowStockAlert?'on':''}" data-act="toggle-setting" data-key="lowStockAlert"></button></div>
     <div class="setting-row"><div><strong>Ambang kedaluwarsa</strong><p>Hari menjelang kedaluwarsa untuk peringatan</p></div><input class="input" style="width:80px" type="number" min="1" value="${s.expiryDays}" data-change="expiryDays"/></div>
+    <div class="setting-row"><div><strong>Pengingat PO belum diterima</strong><p>Hari sejak pesanan dibuat sebelum muncul di notifikasi</p></div><input class="input" style="width:80px" type="number" min="1" value="${s.poReminderDays||3}" data-change="poReminderDays"/></div>
     <div class="setting-row"><div><strong>Mode operasional</strong><p>Standalone atau terintegrasi dengan klinik</p></div>${badge(s.mode==='integrated'?'Terintegrasi':'Standalone',s.mode==='integrated'?'green':'blue')}</div>
     <div class="setting-row"><div><strong>Satuan bawaan</strong><p>Tablet, kapsul, botol, tube, dll.</p></div><button class="btn btn-sm btn-outline" data-act="satuan">Kelola</button></div>
     <div class="setting-row"><div><strong>Format struk</strong><p>Ukuran kertas 58 mm · header &amp; footer custom</p></div><button class="btn btn-sm btn-outline" data-act="format-struk">Pratinjau</button></div>
@@ -773,6 +831,7 @@ document.addEventListener('click',e=>{
     case 'forgot':toast('Tautan penggantian kata sandi dikirim ke email terdaftar.','ok');break;
     case 'account':accountModal();break;
     case 'notifications':notificationsModal();break;
+    case 'notif-terima-po':closeModal();go('pembelian');terimaPoModal(d.id);break;
     case 'switch-role':state.ui.role=d.role;if(!visibleNav().some(g=>g.items.some(i=>i.id===state.ui.page)))state.ui.page='dashboard';closeModal();render();toast('Ber masuk sebagai '+d.role);break;
     case 'global-search':globalSearchModal($('#globalSearch')?.value||'');break;
     case 'goto-obat':state.ui.drugSearch=drugById(d.id)?.name||'';closeModal();go('obat');break;
@@ -816,6 +875,7 @@ document.addEventListener('click',e=>{
     case 'pasien-detail':pasienDetail(d.id);break;
     case 'del-pasien':confirmBox('Hapus pasien','Data pasien akan dihapus. Pastikan tidak ada resep aktif terkait.',()=>{state.patients=state.patients.filter(p=>p.id!==d.id);save();render();toast('Pasien dihapus.','warn');});break;
     case 'export-laporan':exportLaporan();break;
+    case 'download-laporan-pdf':downloadLaporanPDF();break;
     case 'print-laporan':printLaporan();break;
     case 'toggle-mode':state.settings.mode=state.settings.mode==='integrated'?'standalone':'integrated';state.logs.unshift({time:new Date().toLocaleString('id-ID'),event:'Perubahan mode operasional',status:'Berhasil',detail:state.settings.mode==='integrated'?'Mode terintegrasi diaktifkan':'Kembali ke mode standalone'});audit('Integrasi','Mode operasional diubah',state.settings.mode==='integrated'?'Terintegrasi Klinik':'Standalone');save();render();toast('Mode operasional: '+(state.settings.mode==='integrated'?'Terintegrasi Klinik':'Standalone'));break;
     case 'toggle-sso':state.settings.sso=!state.settings.sso;save();render();toast('Pengaturan SSO diperbarui.');break;
@@ -851,13 +911,19 @@ document.addEventListener('submit',e=>{
     case 'user':saveUser(fd);break;
     case 'settings':{
       const s=state.settings;['name','address','phone','email','license','receiptFooter'].forEach(k=>s[k]=v(k));
-      s.tax=Number(v('tax'))||0;audit('Pengaturan','Profil apotek diperbarui',s.name,'Perubahan data operasional');save();render();toast('Pengaturan berhasil disimpan.');break;
+      s.tax=Number(v('tax'))||0;
+      s.maxDisc={Kasir:Number(v('discKasir'))||0,Apoteker:Number(v('discApoteker'))||0,Admin:Number(v('discAdmin'))||0,Pemilik:Number(v('discPemilik'))||0,Teknisi:Number(v('discTeknisi'))||0};
+      audit('Pengaturan','Profil apotek diperbarui',s.name,'Perubahan data operasional & batas diskon');save();render();toast('Pengaturan berhasil disimpan.');break;
     }
   }
 });
 document.addEventListener('input',e=>{
   const el=e.target,k=el.dataset.live;if(!k)return;
   state.ui[k]=el.value;
+  if(k==='discount'){
+    const limit=maxDiscAmount();let val=Number(state.ui.discount)||0;
+    if(val>limit){val=limit;state.ui.discount=val;toast('Diskon dibatasi '+discLimit()+'% ('+rup(limit)+') untuk peran '+state.ui.role+'.','warn');}
+  }
   if(k==='kasirSearch'||k==='drugSearch'||k==='discount'||k==='patientSearch'||k==='auditSearch'){
     const pos=el.selectionStart??el.value.length;render();const again=document.querySelector(`[data-live="${k}"]`);
     if(again){again.focus();try{again.setSelectionRange(pos,pos);}catch(err){}}
@@ -867,10 +933,12 @@ document.addEventListener('change',e=>{
   const el=e.target,k=el.dataset.change;if(!k)return;
   if(k==='returType'){populateReturRef();return;}
   if(k==='returRef'){populateReturItems();return;}
+  if(k==='trxResep'){isiKeranjangResep(el.value);return;}
   if(k==='selectDrug')state.selectedDrug=el.value;
   else if(k==='expiryDays')state.settings.expiryDays=Number(el.value)||30;
+  else if(k==='poReminderDays')state.settings.poReminderDays=Number(el.value)||3;
   else state.ui[k]=el.value;
-  if(k!=='expiryDays')save();else save();render();
+  save();render();
 });
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();$('#app').classList.contains('hidden')?$('#loginEmail').focus():globalSearchModal($('#globalSearch')?.value||'');}
@@ -907,11 +975,12 @@ function accountModal(){
     <div class="divider"></div><button class="btn btn-danger" data-act="logout">${I('logout')} Keluar dari akun</button>`});
 }
 function notificationsModal(){
-  const ls=lowStock(),ex=expiring(),wait=state.prescriptions.filter(p=>p.status==='Menunggu');
+  const ls=lowStock(),ex=expiring(),wait=state.prescriptions.filter(p=>p.status==='Menunggu'),po=pendingPO();
   modal({title:'Pusat Notifikasi',sub:'Peringatan otomatis berdasarkan data terkini',
-    body:`<div class="grid g-3 mb-16"><div class="card stat-card"><div class="stat-icon amber">${I('alert')}</div><div class="stat-value" style="font-size:22px">${ls.length}</div><div class="stat-label">Stok menipis</div></div><div class="card stat-card"><div class="stat-icon red">${I('clock')}</div><div class="stat-value" style="font-size:22px">${ex.length}</div><div class="stat-label">Dekat kedaluwarsa</div></div><div class="card stat-card"><div class="stat-icon blue">${I('clipboard')}</div><div class="stat-value" style="font-size:22px">${wait.length}</div><div class="stat-label">Resep menunggu</div></div></div>
+    body:`<div class="grid g-4 mb-16"><div class="card stat-card"><div class="stat-icon amber">${I('alert')}</div><div class="stat-value" style="font-size:21px">${ls.length}</div><div class="stat-label">Stok menipis</div></div><div class="card stat-card"><div class="stat-icon red">${I('clock')}</div><div class="stat-value" style="font-size:21px">${ex.length}</div><div class="stat-label">Dekat kedaluwarsa</div></div><div class="card stat-card"><div class="stat-icon blue">${I('clipboard')}</div><div class="stat-value" style="font-size:21px">${wait.length}</div><div class="stat-label">Resep menunggu</div></div><div class="card stat-card"><div class="stat-icon">${I('truck')}</div><div class="stat-value" style="font-size:21px">${po.length}</div><div class="stat-label">PO belum diterima</div></div></div>
     <div class="section-title">Perlu Perhatian</div>
-    ${ls.map(d=>`<div class="row-flex" style="padding:9px 0;border-bottom:1px solid var(--line)"><span class="stat-icon amber" style="width:30px;height:30px">${I('package')}</span><div><strong class="small">${esc(d.name)}</strong><div class="tiny muted">Sisa ${d.stock} ${d.unit}, minimum ${d.min}</div></div><button class="btn btn-sm btn-soft" style="margin-left:auto" data-act="nav" data-page="persediaan">Kelola</button></div>`).join('')}
+    ${po.map(p=>`<div class="row-flex" style="padding:9px 0;border-bottom:1px solid var(--line)"><span class="stat-icon" style="width:30px;height:30px">${I('truck')}</span><div><strong class="small">${esc(p.no)} · ${esc(supById(p.supplierId)?.name||'—')}</strong><div class="tiny muted">Dipesan ${tgl(p.date)} · sudah ${-daysUntil(p.date)} hari belum diterima</div></div>${can(['Admin','Apoteker','Teknisi','Pemilik'])?`<button class="btn btn-sm btn-soft" style="margin-left:auto" data-act="notif-terima-po" data-id="${p.id}">Terima</button>`:''}</div>`).join('')}
+    ${ls.map(d=>`<div class="row-flex" style="padding:9px 0;border-bottom:1px solid var(--line)"><span class="stat-icon amber" style="width:30px;height:30px">${I('package')}</span><div><strong class="small">${esc(d.name)}</strong><div class="tiny muted">Sisa ${d.stock} ${d.unit}, minimum ${d.min}</div></div>${can(['Admin','Apoteker','Teknisi'])?`<button class="btn btn-sm btn-soft" style="margin-left:auto" data-act="nav" data-page="persediaan">Kelola</button>`:''}</div>`).join('')}
     ${ex.slice(0,3).map(d=>`<div class="row-flex" style="padding:9px 0;border-bottom:1px solid var(--line)"><span class="stat-icon red" style="width:30px;height:30px">${I('clock')}</span><div><strong class="small">${esc(d.name)}</strong><div class="tiny muted">Batch ${esc(d.batches[0]?.no||'—')} · ${daysUntil(d.batches[0]?.exp||iso(today))} hari lagi</div></div></div>`).join('')}`,
     foot:`<button class="btn btn-outline" data-act="close-modal">Tutup</button>`});
 }
@@ -939,6 +1008,13 @@ function globalSearchModal(q=''){
 }
 
 /* ---------------- KASIR ACTIONS ---------------- */
+function isiKeranjangResep(id){
+  const r=state.prescriptions.find(x=>x.id===id);if(!r)return;
+  state.cart=[];
+  r.items.forEach(i=>{const d=drugById(i.drugId);if(d&&d.stock>0)state.cart.push({id:d.id,qty:Math.min(i.qty||1,d.stock)});});
+  state.ui.trxPatient=r.patientId;state.ui.trxResep=id;state.ui.discount=0;
+  save();render();toast('Item resep '+r.no+' dimasukkan ke keranjang.');
+}
 function addCart(id){
   const d=drugById(id);if(!d||d.stock<=0){toast('Stok habis.','error');return;}
   const c=state.cart.find(x=>x.id===id);
@@ -953,11 +1029,21 @@ function changeQty(id,step){
   save();render();
 }
 function pay(){
-  const {items,sub,disc,total}=cartTotals();if(!items.length)return;
+  const {items,sub}=cartTotals();if(!items.length)return;
   for(const c of items){if(c.qty>c.d.stock){toast('Stok '+c.d.name+' tidak mencukupi.','error');return;}}
+  let disc=Number(state.ui.discount)||0;const limit=maxDiscAmount();
+  if(disc>limit){disc=limit;toast('Diskon dibatasi '+discLimit()+'% ('+rup(limit)+') untuk peran '+state.ui.role+'.','warn');}
+  const total=Math.max(0,sub-disc);
+  const type=state.ui.trxType||'OTC';
+  let patient='—',resep=null;
+  if(type==='Resep'){
+    resep=state.prescriptions.find(x=>x.id===state.ui.trxResep);
+    if(!resep){toast('Pilih nomor resep terlebih dahulu.','error');return;}
+    patient=patById(state.ui.trxPatient||resep.patientId)?.name||patById(resep.patientId)?.name||'—';
+  }
   const method=document.querySelector('[data-change="payment"]')?.value||state.ui.payment||'Tunai';
   const no='TRX-2026-'+String(891+state.transactions.length).padStart(4,'0');
-  const t={id:uid('TR'),no,date:iso(today),time:nowTime(),type:'OTC',patient:'—',method,subtotal:sub,discount:disc,total,items:items.map(c=>({name:c.d.name,qty:c.qty,price:c.d.sell}))};
+  const t={id:uid('TR'),no,date:iso(today),time:nowTime(),type,patient,resepId:resep?.id||null,method,subtotal:sub,discount:disc,total,items:items.map(c=>({name:c.d.name,qty:c.qty,price:c.d.sell}))};
   state.transactions.unshift(t);
   items.forEach(c=>{
     c.d.stock-=c.qty;
@@ -965,16 +1051,29 @@ function pay(){
     c.d.batches.sort((a,b)=>a.exp.localeCompare(b.exp)).forEach(b=>{const take=Math.min(remain,b.qty);b.qty-=take;remain-=take;});
     c.d.batches=c.d.batches.filter(b=>b.qty>0);
   });
-  state.cart=[];state.ui.discount=0;
-  logAct('Transaksi '+no+' berhasil',method+' · '+rup(total));
-  audit('Transaksi','Transaksi '+no+' berhasil',rup(total)+' · '+method);save();render();
+  if(resep){resep.status='Selesai';resep.notes=(resep.notes?resep.notes+'. ':'')+'Diserahkan via '+no;}
+  state.cart=[];state.ui.discount=0;state.ui.trxType='OTC';state.ui.trxPatient='';state.ui.trxResep='';
+  logAct('Transaksi '+no+' berhasil',type+' · '+method+' · '+rup(total));
+  audit('Transaksi','Transaksi '+no+' berhasil',rup(total)+' · '+type+' · '+method);save();render();
   receiptModal(t);
 }
 function receiptModal(t){
   modal({title:'Struk Pembayaran',sub:'Transaksi berhasil disimpan',
-    body:`<div class="receipt"><h2>${esc(state.settings.name)}</h2><div class="rc-center">${esc(state.settings.address)}</div><div class="rc-center">Telp: ${esc(state.settings.phone)} · ${esc(state.settings.license)}</div><div class="rc-line"></div><div class="rc-row"><span>${esc(t.no)}</span><span>${esc(t.date)} ${esc(t.time)}</span></div><div class="rc-row"><span>Kasir</span><span>${esc(state.ui.role)}</span></div><div class="rc-line"></div>${t.items.map(i=>`<div class="rc-row"><span>${esc(i.name)}<br/>&nbsp;&nbsp;${i.qty} x ${rup(i.price)}</span><span>${rup(i.qty*i.price)}</span></div>`).join('')}<div class="rc-line"></div><div class="rc-row"><span>Subtotal</span><span>${rup(t.subtotal)}</span></div><div class="rc-row"><span>Diskon</span><span>- ${rup(t.discount)}</span></div><div class="rc-row rc-total"><span>TOTAL (${esc(t.method)})</span><span>${rup(t.total)}</span></div><div class="rc-line"></div><div class="rc-center">${esc(state.settings.receiptFooter)}</div><div class="rc-center">-- Terima Kasih --</div></div>`,
-    foot:`<button class="btn btn-outline" data-act="close-modal">Tutup</button><button class="btn btn-primary" data-act="print-receipt" data-id="${t.id}">${I('printer')} Cetak Struk</button>`});
+    body:`<div class="receipt"><h2>${esc(state.settings.name)}</h2><div class="rc-center">${esc(state.settings.address)}</div><div class="rc-center">Telp: ${esc(state.settings.phone)} · ${esc(state.settings.license)}</div><div class="rc-line"></div><div class="rc-row"><span>${esc(t.no)}</span><span>${esc(t.date)} ${esc(t.time)}</span></div><div class="rc-row"><span>Kasir</span><span>${esc(state.ui.role)}</span></div>${t.patient&&t.patient!=='—'?`<div class="rc-row"><span>Pasien</span><span>${esc(t.patient)}</span></div>${t.resepId?`<div class="rc-row"><span>Resep</span><span>${esc(state.prescriptions.find(r=>r.id===t.resepId)?.no||'—')}</span></div>`:''}`:''}<div class="rc-line"></div>${t.items.map(i=>`<div class="rc-row"><span>${esc(i.name)}<br/>&nbsp;&nbsp;${i.qty} x ${rup(i.price)}</span><span>${rup(i.qty*i.price)}</span></div>`).join('')}<div class="rc-line"></div><div class="rc-row"><span>Subtotal</span><span>${rup(t.subtotal)}</span></div><div class="rc-row"><span>Diskon</span><span>- ${rup(t.discount)}</span></div><div class="rc-row rc-total"><span>TOTAL (${esc(t.method)})</span><span>${rup(t.total)}</span></div><div class="rc-line"></div><div class="rc-center">${esc(state.settings.receiptFooter)}</div><div class="rc-center">-- Terima Kasih --</div></div>`,
+    foot:`<button class="btn btn-outline" data-act="close-modal">Tutup</button><button class="btn btn-outline" data-act="download-receipt-pdf" data-id="${t.id}">${I('download')} Unduh PDF</button><button class="btn btn-primary" data-act="print-receipt" data-id="${t.id}">${I('printer')} Cetak Struk</button>`});
 }
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act="download-receipt-pdf"]');if(!el)return;
+  const t=state.transactions.find(x=>x.id===el.dataset.id);if(!t)return;
+  const lines=[state.settings.name,state.settings.address,'Telp: '+state.settings.phone+' | '+state.settings.license,'',
+    t.no+'  '+t.date+' '+t.time,'Kasir: '+state.ui.role];
+  if(t.patient&&t.patient!=='—')lines.push('Pasien: '+t.patient);
+  if(t.resepId)lines.push('Resep: '+(state.prescriptions.find(r=>r.id===t.resepId)?.no||'-'));
+  lines.push('','------------------------------');
+  t.items.forEach(i=>lines.push(i.name+'  '+i.qty+' x Rp '+num(i.price)+'  = Rp '+num(i.qty*i.price)));
+  lines.push('------------------------------','Subtotal: Rp '+num(t.subtotal),'Diskon: -Rp '+num(t.discount),'TOTAL ('+t.method+'): Rp '+num(t.total),'',state.settings.receiptFooter,'','-- Terima Kasih --');
+  downloadPDF('struk-'+t.no+'.pdf',lines);toast('Struk PDF diunduh.');
+});
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-act="print-receipt"]');if(!el)return;
   const t=state.transactions.find(x=>x.id===el.dataset.id);if(!t)return;
@@ -1222,9 +1321,18 @@ function laporanRows(){
   if(state.ui.laporanTab==='Penjualan')return {title:'Laporan Penjualan',head:['No. Transaksi','Tanggal','Jenis','Pasien','Metode','Total'],rows:activeTransactions().filter(t=>inRange(t.date)).map(t=>[t.no,tgl(t.date)+' '+t.time,t.type,t.patient,t.method,t.total])};
   if(state.ui.laporanTab==='Pembelian')return {title:'Laporan Pembelian',head:['No. PO','Tanggal','Pemasok','Status','Faktur','Total'],rows:state.purchases.filter(p=>inRange(p.date)).map(p=>[p.no,tgl(p.date),supById(p.supplierId)?.name||'',p.status,p.invoice||'—',poTotal(p)])};
   if(state.ui.laporanTab==='Stok')return {title:'Laporan Stok',head:['Kode','Nama Obat','Kategori','Stok','Minimum','Nilai Stok'],rows:state.drugs.map(d=>[d.sku,d.name,d.category,d.stock+' '+d.unit,d.min,d.stock*d.buy])};
-  return {title:'Laporan Kedaluwarsa',head:['Nama Obat','Batch','Kedaluwarsa','Sisa Hari','Qty','Status'],rows:state.drugs.flatMap(d=>d.batches.map(b=>[d.name,b.no,tgl(b.exp),daysUntil(b.exp)+' hari',b.qty,daysUntil(b.exp)<=state.settings.expiryDays?'Perlu perhatian':'Aman']))};
+  if(state.ui.laporanTab==='Kedaluwarsa')return {title:'Laporan Kedaluwarsa',head:['Nama Obat','Batch','Kedaluwarsa','Sisa Hari','Qty','Status'],rows:state.drugs.flatMap(d=>d.batches.map(b=>[d.name,b.no,tgl(b.exp),daysUntil(b.exp)+' hari',b.qty,daysUntil(b.exp)<=state.settings.expiryDays?'Perlu perhatian':'Aman']))};
+  if(state.ui.laporanTab==='Stok Menipis')return {title:'Laporan Stok Menipis',head:['Kode','Nama Obat','Kategori','Stok','Minimum','Selisih','Pemasok'],rows:lowStock().map(d=>[d.sku,d.name,d.category,d.stock+' '+d.unit,d.min,Math.max(0,d.min-d.stock)+' '+d.unit,supplierForDrug(d.id)?.supplier?.name||'—'])};
+  return {title:'Laporan Riwayat Transaksi',head:['No. Transaksi','Tanggal','Jenis','Pasien','Metode','Total','Status','Alasan Pembatalan'],rows:state.transactions.filter(t=>inRange(t.date)).map(t=>[t.no,tgl(t.date)+' '+t.time,t.type,t.patient,t.method,t.total,t.cancelled?'Dibatalkan':'Berhasil',t.cancelReason||'—'])};
 }
 function exportLaporan(){const r=laporanRows();downloadCSV(r.title.toLowerCase().replace(/\s+/g,'-')+'.csv',[r.head,...r.rows]);toast(r.title+' diekspor ke Excel (CSV).');}
+function downloadLaporanPDF(){
+  const r=laporanRows();
+  const lines=[state.settings.name,state.settings.address,'Telp: '+state.settings.phone+' | '+state.settings.license,'',
+    r.title,'Periode: '+tgl(state.ui.laporanFrom)+' s/d '+tgl(state.ui.laporanTo),'',
+    r.head.join(' | '),'-'.repeat(90),...r.rows.map(row=>row.map(v=>String(v)).join(' | ')),'','Menampilkan '+r.rows.length+' baris'];
+  downloadPDF(r.title.toLowerCase().replace(/\s+/g,'-')+'.pdf',lines);toast(r.title+' PDF diunduh.');
+}
 function printLaporan(){
   const r=laporanRows();
   printHTML(r.title,`<h1 class="c">${esc(state.settings.name)}</h1><h2 class="c">${esc(r.title)}</h2><p class="c">Periode ${tgl(state.ui.laporanFrom)} s/d ${tgl(state.ui.laporanTo)}</p><table><thead><tr>${r.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${r.rows.map(row=>`<tr>${row.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
